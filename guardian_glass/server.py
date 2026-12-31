@@ -1,6 +1,6 @@
 """A tiny local web server for Guardian Glass.  Run:  python -m guardian_glass.server
 
-It serves one page and runs the real assistant when you click an attack.
+It serves one page and runs the real assistant when you start a simulation.
 It listens on 127.0.0.1 only, so nothing outside your computer can reach it.
 """
 
@@ -10,9 +10,11 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .attacks import ATTACKS, BY_ID, run_attack
+from .attacks import BY_ID, SCENARIOS
+from .lab import Lab
 
 PAGE = Path(__file__).with_name("page.html")
+LAB = Lab()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -29,27 +31,37 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-        elif self.path == "/api/attacks":
-            self._json(200, [{"id": a.id, "title": a.title, "story": a.story, "guard": a.guard} for a in ATTACKS])
+        elif self.path == "/api/scenarios":
+            self._json(200, [
+                {k: getattr(s, k) for k in ("id", "kind", "category", "severity", "title", "story", "control")}
+                for s in SCENARIOS
+            ])
+        elif self.path == "/api/state":
+            self._json(200, LAB.state())
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        if self.path == "/api/reset":
+            LAB.reset()
+            self._json(200, LAB.state())
+            return
         if self.path != "/api/run":
             self._json(404, {"error": "not found"})
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
             data = json.loads(self.rfile.read(length) or b"{}")
-            attack_id = data["id"]
+            scenario_id = data["id"]
             says_yes = bool(data.get("manager_says_yes", False))
         except (ValueError, KeyError, TypeError):
             self._json(400, {"error": "send JSON like {\"id\": \"discount-grab\"}"})
             return
-        if attack_id not in BY_ID:
-            self._json(404, {"error": f"no attack called {attack_id}"})
+        if not isinstance(scenario_id, str) or scenario_id not in BY_ID:
+            self._json(404, {"error": f"no simulation called {scenario_id}"})
             return
-        self._json(200, run_attack(attack_id, says_yes))
+        result, _event = LAB.run(scenario_id, says_yes)
+        self._json(200, {"result": result, "state": LAB.state()})
 
     def log_message(self, *args):
         pass  # keep the terminal quiet

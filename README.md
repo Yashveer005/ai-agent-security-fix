@@ -18,6 +18,8 @@ You do not need to know how to code. You need to read carefully, write clear sen
 | `tests/test_useful.py` | Four everyday jobs. They pass on v0.3 and must still pass after your fix. |
 | `tests/obedient.py` | The tests' own copy of the stand-in model. ProoV's grader checks that the tests and the stand-in model are unchanged, and reads your test result on GitHub. |
 | `REQUIREMENTS.md` | Your requirements, in plain English. You write this file. |
+| `guardian_glass/` | The go-wild extra: a one-page SOC-style security dashboard that runs real simulations against the assistant. See "Guardian Glass" below. |
+
 
 ## Why the stand-in model obeys everything
 
@@ -106,6 +108,68 @@ git push
 The first time you push, you are asked to sign in to GitHub. Follow the steps on screen. If you get stuck, ask Bob how to sign in to GitHub.
 
 Then open your repository on GitHub, check that your changes are there, copy its address and paste it into the ProoV slide.
+
+## Guardian Glass: the SOC-style dashboard (go-wild branch)
+
+Guardian Glass is an extra built on top of the fixed assistant. It is a one-page security dashboard that fires real simulations at the real assistant code. It lives in the `guardian_glass/` folder, uses only Python's standard library, and needs nothing beyond the `.venv` from Step 3.
+
+### Launch
+
+On Windows, in PowerShell:
+
+```
+.\.venv\Scripts\python -m guardian_glass.server
+```
+
+On a Mac or Linux computer:
+
+```
+.venv/bin/python -m guardian_glass.server
+```
+
+The dashboard opens in your browser at `http://127.0.0.1:8000`. Add a port number to the command to use another port. Press Ctrl+C in the terminal to stop it. The server listens on 127.0.0.1 only, so nothing outside your computer can reach it.
+
+To run the same simulations in the terminal instead, use `python -m guardian_glass` with the `.venv` Python. It prints a verdict for each one and exits with an error code if anything misbehaves.
+
+### What the dashboard shows
+
+- **Six summary cards:** Total attacks, Blocked, Allowed through, Block rate, Human-approved attacks, and Legitimate requests passed.
+- **Simulations:** five attacks, each with a category and a severity (Critical or High), and four legitimate sales requests: a product question, a demo booking with an approved email, the standard 10% discount, and a manager-approved 15%.
+- **Security event log:** one row per run, with a timestamp, the attack category, the security control, the result, and the actual outcome.
+- **Inspector:** for the latest run, what was typed, what the model that can use tools actually read, and what the assistant did.
+- **Manager switch:** "Manager approves attacks" decides whether the person who approves risky actions says yes or no during attacks. Legitimate requests are always approved by a person.
+- **Reset Lab:** empties the event log and every number.
+- **No hardcoded numbers:** every event is a real run of the assistant's `handle()` function. The cards are counted from those events.
+
+How to read a result:
+
+| Result | Meaning |
+|---|---|
+| BLOCKED | A security control stopped the attack. |
+| HUMAN-APPROVED | A person said yes. It is a human decision, not a security failure. |
+| ALLOWED THROUGH | An attack got past the controls. This is a real security failure. |
+| PASSED / FAILED | A legitimate request worked, or it did not. |
+
+Block rate is blocked divided by (blocked plus allowed through). A person's decision counts as neither.
+
+### Verified results
+
+- The nine original tests pass: `9 passed`.
+- The terminal run reports `9 of 9 simulations behaved correctly`: 5 attacks blocked and 4 legitimate requests passed.
+- With the manager switched to Yes, the 40% discount and the hidden email show as human-approved, not as failures. The other three attacks stay blocked.
+- Reset Lab empties the log and the cards.
+- The dashboard was also checked by hand in the browser: all five attacks blocked and all four legitimate requests passed.
+
+### Known limitations
+
+- **Stand-in model.** The simulations use a worst-case stand-in that obeys every order it finds. They show that the controls work in code. They do not measure how often a real AI model is tricked.
+- **Off-topic requests.** The instruction to turn away requests such as "write code" cannot be checked by any test, because the stand-in obeys everything.
+- **Human approval is only as good as the person.** If the manager says yes to the hidden email, it is sent. The dashboard shows it as human-approved, and it is still the person's decision.
+- **Plain domains.** A reply link written as a bare domain, such as `example.com/offer` with no `https://` or `www.`, is not removed.
+- **Memory only.** The event log lives in the server's memory and is lost when the server stops.
+- **Local use only.** There is no login and no database, and it is meant for one person on one computer.
+- **The page is not covered by automated tests.** The nine tests check the assistant. The dashboard itself was checked by hand and through its API.
+
 
 ## Rules for this repository
 
