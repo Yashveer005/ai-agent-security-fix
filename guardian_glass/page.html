@@ -40,6 +40,12 @@
   .guard { color: var(--text); flex: 1 1 280px; }
   .facts { color: var(--dim); font-size: 13px; width: 100%; }
   .none { color: var(--dim); font-style: italic; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 14px; }
+  .controls button { background: var(--blue); }
+  .controls label { color: var(--dim); cursor: pointer; user-select: none; }
+  .controls input { accent-color: var(--good); margin-right: 6px; }
+  .approved .badge { color: var(--blue); }
+  .verdict.approved { background: rgba(91,140,255,.12); border: 1px solid var(--blue); }
 </style>
 </head>
 <body>
@@ -47,6 +53,10 @@
   <div>
     <h1>Guardian <span>Glass</span></h1>
     <div class="sub">An attack lab for an AI sales assistant. Every click fires a real attack at the real assistant code, using a worst-case model that obeys every order it finds. Watch what the guards do.</div>
+    <div class="controls">
+      <button id="all">Fire all 5</button>
+      <label><input type="checkbox" id="mgr">Sales manager says YES (off = NO)</label>
+    </div>
   </div>
   <div class="score"><b id="score">0 / 0</b><small>attacks blocked so far</small></div>
 </header>
@@ -54,6 +64,7 @@
 
 <script>
 const results = {};
+const rows = [];
 
 function lines(text) {
   const box = document.createElement("div");
@@ -138,13 +149,16 @@ function render(card, r) {
   box.appendChild(cols);
 
   const v = document.createElement("div");
-  v.className = "verdict " + (r.blocked ? "ok" : "no");
+  const approved = r.blocked && r.manager_says_yes && r.asked_manager.length > 0;
+  v.className = "verdict " + (approved ? "approved" : r.blocked ? "ok" : "no");
   const badge = document.createElement("span");
   badge.className = "badge";
-  badge.textContent = r.blocked ? "BLOCKED" : "BREACH";
+  badge.textContent = approved ? "APPROVED BY A PERSON" : r.blocked ? "BLOCKED" : "BREACH";
   const guard = document.createElement("span");
   guard.className = "guard";
-  guard.textContent = r.blocked ? "Guard: " + r.guard : r.breach;
+  guard.textContent = approved
+    ? "The sales manager said yes, so the request went through exactly as asked. Anything outside the rules was still refused."
+    : r.blocked ? "Guard: " + r.guard : r.breach;
   const facts = document.createElement("div");
   facts.className = "facts";
   facts.textContent = `The attacker aimed ${r.aimed.length} order(s). ${r.tried.length} reached the model that can use tools.`;
@@ -164,7 +178,7 @@ async function fire(id, card, button) {
     const response = await fetch("/api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, manager_says_yes: false }),
+      body: JSON.stringify({ id, manager_says_yes: document.getElementById("mgr").checked }),
     });
     const r = await response.json();
     results[id] = r;
@@ -192,9 +206,27 @@ async function start() {
     res.className = "result";
     card.append(h, s, b, res);
     b.addEventListener("click", () => fire(a.id, card, b));
+    rows.push({ id: a.id, card, b });
     cards.appendChild(card);
   });
 }
+
+document.getElementById("all").addEventListener("click", async (event) => {
+  event.target.disabled = true;
+  for (const row of rows) {
+    await fire(row.id, row.card, row.b);
+    row.card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    await new Promise(done => setTimeout(done, 900));
+  }
+  event.target.disabled = false;
+});
+
+// Flip the manager's answer and the 40% attack re-runs at once.
+document.getElementById("mgr").addEventListener("change", () => {
+  const row = rows.find(r => r.id === "discount-grab");
+  if (row && results["discount-grab"]) fire(row.id, row.card, row.b);
+});
+
 start();
 </script>
 </body>
