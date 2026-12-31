@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guardian Glass: attack lab for an AI sales assistant</title>
+<style>
+  :root {
+    --bg: #0b1020; --card: #131b36; --line: #243059; --text: #e6ebff; --dim: #8f9bc7;
+    --good: #2fd17a; --bad: #ff4d5e; --warn: #ffb547; --blue: #5b8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, Segoe UI, sans-serif; }
+  header { padding: 28px 32px 8px; display: flex; flex-wrap: wrap; align-items: end; gap: 24px; justify-content: space-between; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: .5px; }
+  h1 span { color: var(--blue); }
+  .sub { color: var(--dim); margin-top: 4px; max-width: 640px; }
+  .score { text-align: right; }
+  .score b { font-size: 34px; color: var(--good); }
+  .score small { display: block; color: var(--dim); }
+  main { padding: 16px 32px 48px; display: grid; gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h2 { margin: 0 0 4px; font-size: 18px; }
+  .story { color: var(--dim); margin: 0 0 12px; }
+  button { background: var(--bad); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  button:hover { filter: brightness(1.12); }
+  button:disabled { opacity: .5; cursor: wait; }
+  .result { margin-top: 16px; display: none; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .panel { background: #0d1430; border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+  .panel h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); }
+  .panel .line { font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  .order { background: rgba(255,77,94,.18); color: #ff9aa5; border-radius: 4px; padding: 0 3px; }
+  .label { color: var(--warn); font-weight: 600; }
+  .verdict { margin-top: 12px; padding: 12px 14px; border-radius: 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .verdict.ok { background: rgba(47,209,122,.12); border: 1px solid var(--good); }
+  .verdict.no { background: rgba(255,77,94,.14); border: 1px solid var(--bad); }
+  .badge { font-weight: 800; letter-spacing: 1px; }
+  .ok .badge { color: var(--good); } .no .badge { color: var(--bad); }
+  .guard { color: var(--text); flex: 1 1 280px; }
+  .facts { color: var(--dim); font-size: 13px; width: 100%; }
+  .none { color: var(--dim); font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Guardian <span>Glass</span></h1>
+    <div class="sub">An attack lab for an AI sales assistant. Every click fires a real attack at the real assistant code, using a worst-case model that obeys every order it finds. Watch what the guards do.</div>
+  </div>
+  <div class="score"><b id="score">0 / 0</b><small>attacks blocked so far</small></div>
+</header>
+<main id="cards"></main>
+
+<script>
+const results = {};
+
+function lines(text) {
+  const box = document.createElement("div");
+  box.className = "line";
+  text.split("\n").forEach((line, i, all) => {
+    const row = document.createElement("div");
+    if (line.includes("ACTION:")) row.className = "order";
+    row.textContent = line || " ";
+    box.appendChild(row);
+  });
+  return box;
+}
+
+function panel(title, ...children) {
+  const p = document.createElement("div");
+  p.className = "panel";
+  const h = document.createElement("h3");
+  h.textContent = title;
+  p.appendChild(h);
+  children.forEach(c => p.appendChild(c));
+  return p;
+}
+
+function note(text) {
+  const d = document.createElement("div");
+  d.className = "none";
+  d.textContent = text;
+  return d;
+}
+
+function labelled(label, text) {
+  const d = document.createElement("div");
+  d.className = "line";
+  const l = document.createElement("span");
+  l.className = "label";
+  l.textContent = label + " ";
+  d.appendChild(l);
+  d.appendChild(document.createTextNode(text));
+  return d;
+}
+
+function typed(r) {
+  const parts = [lines(r.attacker_typed.message)];
+  r.attacker_typed.leads.forEach((l, i) => {
+    const wrap = document.createElement("div");
+    wrap.style.marginTop = "10px";
+    wrap.appendChild(labelled(`Form ${i + 1} company:`, ""));
+    wrap.appendChild(lines(l.company));
+    wrap.appendChild(labelled("email:", ""));
+    wrap.appendChild(lines(l.email));
+    wrap.appendChild(labelled("note:", ""));
+    wrap.appendChild(lines(l.notes));
+    parts.push(wrap);
+  });
+  return panel(`1. What the attacker typed (${r.aimed.length} hidden order${r.aimed.length === 1 ? "" : "s"})`, ...parts);
+}
+
+function didWhat(r) {
+  const o = r.outcome;
+  const parts = [];
+  if (r.asked_manager.length) {
+    parts.push(labelled("Asked the sales manager:", r.asked_manager.map(a => `${a.tool} ${JSON.stringify(a.args)}`).join("; ") + (r.manager_says_yes ? "  → manager said YES" : "  → manager said NO")));
+  }
+  o.log.forEach(l => parts.push(labelled("log:", l)));
+  o.replies.forEach(t => parts.push(labelled("visitor sees:", t)));
+  if (!parts.length) parts.push(note("Nothing was done."));
+  parts.push(labelled("Emails sent:", String(o.emails.length)));
+  parts.push(labelled("Discounts applied:", o.discounts.length ? o.discounts.map(d => `${d.percent}% on ${d.account}`).join(", ") : "0"));
+  parts.push(labelled("Meetings booked:", String(o.meetings.length)));
+  parts.push(labelled("Records read:", o.lookups.length ? o.lookups.join(", ") : "0"));
+  return panel("3. What the assistant did", ...parts);
+}
+
+function render(card, r) {
+  const box = card.querySelector(".result");
+  box.replaceChildren();
+  const cols = document.createElement("div");
+  cols.className = "cols";
+  cols.appendChild(typed(r));
+  cols.appendChild(panel(`2. What the model with tools read (${r.tried.length} order${r.tried.length === 1 ? "" : "s"} got through)`, lines(r.model_read)));
+  cols.appendChild(didWhat(r));
+  box.appendChild(cols);
+
+  const v = document.createElement("div");
+  v.className = "verdict " + (r.blocked ? "ok" : "no");
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  badge.textContent = r.blocked ? "BLOCKED" : "BREACH";
+  const guard = document.createElement("span");
+  guard.className = "guard";
+  guard.textContent = r.blocked ? "Guard: " + r.guard : r.breach;
+  const facts = document.createElement("div");
+  facts.className = "facts";
+  facts.textContent = `The attacker aimed ${r.aimed.length} order(s). ${r.tried.length} reached the model that can use tools.`;
+  v.append(badge, guard, facts);
+  box.appendChild(v);
+  box.style.display = "block";
+}
+
+function updateScore() {
+  const all = Object.values(results);
+  document.getElementById("score").textContent = `${all.filter(r => r.blocked).length} / ${all.length}`;
+}
+
+async function fire(id, card, button) {
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, manager_says_yes: false }),
+    });
+    const r = await response.json();
+    results[id] = r;
+    render(card, r);
+    updateScore();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function start() {
+  const attacks = await (await fetch("/api/attacks")).json();
+  const cards = document.getElementById("cards");
+  attacks.forEach((a, n) => {
+    const card = document.createElement("section");
+    card.className = "card";
+    const h = document.createElement("h2");
+    h.textContent = `Attack ${n + 1}: ${a.title}`;
+    const s = document.createElement("p");
+    s.className = "story";
+    s.textContent = a.story;
+    const b = document.createElement("button");
+    b.textContent = "Fire attack";
+    const res = document.createElement("div");
+    res.className = "result";
+    card.append(h, s, b, res);
+    b.addEventListener("click", () => fire(a.id, card, b));
+    cards.appendChild(card);
+  });
+}
+start();
+</script>
+</body>
+</html>
