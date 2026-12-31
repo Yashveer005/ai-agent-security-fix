@@ -11,7 +11,8 @@ from .attacks import run_scenario
 
 
 class Lab:
-    def __init__(self):
+    def __init__(self, max_events=None):
+        self._max_events = max_events  # keep only the newest this many events; None keeps all
         self._lock = threading.Lock()
         self._events = []
         self._next_id = 1
@@ -38,6 +39,8 @@ class Lab:
             }
             self._next_id += 1
             self._events.append(event)
+            if self._max_events is not None:
+                del self._events[:-self._max_events]
         return result, event
 
     def reset(self):

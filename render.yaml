@@ -1,0 +1,14 @@
+# Render Blueprint for Guardian Glass (free plan, no paid resources).
+services:
+  - type: web
+    name: guardian-glass
+    runtime: python
+    plan: free
+    branch: go-wild
+    autoDeploy: false
+    buildCommand: python -c "import assistant, guardian_glass; print('ok')"
+    startCommand: python -m guardian_glass.server
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5

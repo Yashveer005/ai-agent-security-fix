@@ -127,7 +127,7 @@ On a Mac or Linux computer:
 .venv/bin/python -m guardian_glass.server
 ```
 
-The dashboard opens in your browser at `http://127.0.0.1:8000`. Add a port number to the command to use another port. Press Ctrl+C in the terminal to stop it. The server listens on 127.0.0.1 only, so nothing outside your computer can reach it.
+The dashboard opens in your browser at `http://127.0.0.1:8000`. Add a port number to the command to use another port. Press Ctrl+C in the terminal to stop it. On your computer the server listens on 127.0.0.1 only, so nothing outside your computer can reach it. (When the `PORT` variable is set, as on Render, it listens on all addresses instead. See "Deploy on Render" below.)
 
 To run the same simulations in the terminal instead, use `python -m guardian_glass` with the `.venv` Python. It prints a verdict for each one and exits with an error code if anything misbehaves.
 
@@ -138,7 +138,7 @@ To run the same simulations in the terminal instead, use `python -m guardian_gla
 - **Security event log:** one row per run, with a timestamp, the attack category, the security control, the result, and the actual outcome.
 - **Inspector:** for the latest run, what was typed, what the model that can use tools actually read, and what the assistant did.
 - **Manager switch:** "Manager approves attacks" decides whether the person who approves risky actions says yes or no during attacks. Legitimate requests are always approved by a person.
-- **Reset Lab:** empties the event log and every number.
+- **Reset Lab:** empties your own event log and every number. Other visitors on a shared deployment are not affected.
 - **No hardcoded numbers:** every event is a real run of the assistant's `handle()` function. The cards are counted from those events.
 
 How to read a result:
@@ -167,8 +167,40 @@ Block rate is blocked divided by (blocked plus allowed through). A person's deci
 - **Human approval is only as good as the person.** If the manager says yes to the hidden email, it is sent. The dashboard shows it as human-approved, and it is still the person's decision.
 - **Plain domains.** A reply link written as a bare domain, such as `example.com/offer` with no `https://` or `www.`, is not removed.
 - **Memory only.** The event log lives in the server's memory and is lost when the server stops.
-- **Local use only.** There is no login and no database, and it is meant for one person on one computer.
+- **No login and no database.** Each visitor is told apart only by a random cookie. It is a demo, not a production service.
 - **The page is not covered by automated tests.** The nine tests check the assistant. The dashboard itself was checked by hand and through its API.
+
+### Deploy on Render (free plan)
+
+Everything the dashboard does is simulated: fictional customers, a stand-in model, and no real email, discount or meeting. It needs no secrets and no packages beyond Python itself.
+
+The file `render.yaml` describes the service, so you can use **New > Blueprint** in Render and point it at this repository. Or create a **Web Service** by hand with these settings:
+
+| Setting | Value |
+|---|---|
+| Branch | `go-wild` |
+| Runtime | Python 3 |
+| Instance type | **Free** |
+| Build command | `python -c "import assistant, guardian_glass; print('ok')"` |
+| Start command | `python -m guardian_glass.server` |
+| Health check path | `/healthz` |
+| Environment variable | `PYTHON_VERSION` = `3.13.5` (the file `.python-version` says the same) |
+
+Render sets `PORT` and `RENDER` for you. With `PORT` set, the server listens on `0.0.0.0` at that port. With `RENDER` set, it marks its cookie `Secure` and reads the visitor's address from the proxy's `X-Forwarded-For` header.
+
+Built-in limits:
+
+- **Private logs.** Each visitor gets an event log tied to a random cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on Render). Reset Lab empties only that visitor's log.
+- **Size limits.** At most 200 visitors are kept (the least recently used is dropped first), 100 events per visitor, and a log expires 1 hour after its last request. A request body over 4096 bytes gets `413`.
+- **Rate limit.** 60 requests per 10 seconds per client and 600 per 10 seconds in total. Beyond that the server answers `429` with a `Retry-After` header. `/healthz` is not limited.
+
+Free-plan limitations (see Render's page on free web services):
+
+- **Spins down when idle.** After 15 minutes without traffic the service stops, and the next visit takes about a minute to wake it. Every visitor's event log is lost when that happens.
+- **Restarts and redeploys** also clear every log, because the log is in memory and the free plan has no persistent disk.
+- **Small machine.** 0.1 CPU and 512 MB of memory, on one instance only. It can't scale out, and there is no shell access.
+- **750 free instance hours a month** for the whole workspace. If they run out, free services are suspended until the next month.
+- **Single instance only.** Visitor logs and rate limits live in the memory of that one process, so they would not be shared if the service were ever scaled out.
 
 
 ## Rules for this repository
